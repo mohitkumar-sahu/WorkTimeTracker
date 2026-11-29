@@ -12,14 +12,6 @@
   ],
   "routes": [
     {
-      "src": "/favicon.ico",
-      "dest": "/static/img/favicon.ico"
-    },
-    {
-      "src": "/static/(.*)",
-      "dest": "/static/$1"
-    },
-    {
       "src": "/(.*)",
       "dest": "config/wsgi.py"
     }
