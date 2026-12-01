@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.contrib.auth.models import User
 from django.utils import timezone
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from attendance.models import AttendanceRecord, LeaveRecord, UserProfile
@@ -254,23 +254,27 @@ class AttendanceCalculationTests(TestCase):
         self.assertFalse(LeaveRecord.objects.filter(pk=leave.pk).exists())
 
     def test_calendar_search_filter_bounded_by_signup_and_current_month(self):
+        from unittest.mock import patch
         # Create a user who joined in November 2026
         u = User.objects.create_user(username='newjoiner', password='password123')
+        u.date_joined = timezone.make_aware(datetime(2026, 11, 15, 10, 0))
+        u.save()
         self.client.login(username='newjoiner', password='password123')
 
-        res = self.client.get('/history/')
-        self.assertEqual(res.status_code, 200)
+        with patch('django.utils.timezone.localdate', return_value=date(2026, 11, 24)):
+            res = self.client.get('/history/')
+            self.assertEqual(res.status_code, 200)
 
-        # Context years should only contain 2026
-        years = res.context['years']
-        self.assertEqual(years, [2026])
+            # Context years should only contain 2026
+            years = res.context['years']
+            self.assertEqual(years, [2026])
 
-        # Context months should only contain November (since user joined in Nov 2026 and current month is Nov 2026)
-        months = res.context['months']
-        month_numbers = [m[0] for m in months]
-        self.assertEqual(month_numbers, [11])  # Only November!
-        self.assertNotIn(12, month_numbers)    # No December
-        self.assertNotIn(10, month_numbers)    # No October
+            # Context months should only contain November (since user joined in Nov 2026 and current month is Nov 2026)
+            months = res.context['months']
+            month_numbers = [m[0] for m in months]
+            self.assertEqual(month_numbers, [11])  # Only November!
+            self.assertNotIn(12, month_numbers)    # No December
+            self.assertNotIn(10, month_numbers)    # No October
 
     def test_profile_settings_username_and_password_reset(self):
         self.client.login(username='testuser', password='password123')
@@ -361,12 +365,14 @@ class AttendanceCalculationTests(TestCase):
         self.assertEqual(salary_info['per_hour_salary'], Decimal('216.22'))
 
         # 3. Monthly summary reflects 1-day rate and hourly rate on settings page
-        res = self.client.get('/settings/')
-        self.assertEqual(res.status_code, 200)
-        self.assertContains(res, "1-Day Salary Rate")
-        self.assertContains(res, "2000.00")
-        self.assertContains(res, "Hourly Deduction Rate")
-        self.assertContains(res, "216.22")
+        from unittest.mock import patch
+        with patch('django.utils.timezone.localdate', return_value=date(2026, 11, 24)):
+            res = self.client.get('/settings/')
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, "1-Day Salary Rate")
+            self.assertContains(res, "2000.00")
+            self.assertContains(res, "Hourly Deduction Rate")
+            self.assertContains(res, "216.22")
 
         # 4. History page shows salary protection status and removes rate formula badges
         res = self.client.get('/history/?year=2026&month=11')
@@ -402,11 +408,13 @@ class AttendanceCalculationTests(TestCase):
         self.assertEqual(summary['estimated_payable_salary'], Decimal('45783.78'))
 
         # Check that dashboard renders the hourly cut
-        res = self.client.get('/')
-        self.assertEqual(res.status_code, 200)
-        self.assertContains(res, "Hourly Deduction Risk")
-        self.assertContains(res, "216.22")
-        self.assertContains(res, "Est. Cut:")
+        from unittest.mock import patch
+        with patch('django.utils.timezone.localdate', return_value=date(2026, 11, 24)):
+            res = self.client.get('/')
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, "Hourly Deduction Risk")
+            self.assertContains(res, "216.22")
+            self.assertContains(res, "Est. Cut:")
 
         # Check that history logs render the hourly cut in monthly summary and time only in table
         res = self.client.get('/history/?year=2026&month=11')
@@ -700,3 +708,73 @@ class AttendanceCalculationTests(TestCase):
         self.assertTrue(AttendanceRecord.objects.filter(pk=sun_rec.pk).exists())
         cleanup_sunday_records(self.user)
         self.assertFalse(AttendanceRecord.objects.filter(pk=sun_rec.pk).exists())
+
+    def test_default_punch_out_time_in_settings(self):
+        self.client.login(username='testuser', password='password123')
+        res = self.client.post('/settings/', {
+            'action': 'update_profile',
+            'role': 'DEVELOPER',
+            'custom_role_title': '',
+            'target_hours': 9,
+            'target_minutes': 15,
+            'default_punch_out_time': '18:45',
+            'monthly_salary': '50000.00',
+        }, follow=True)
+        self.assertEqual(res.status_code, 200)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.default_punch_out_time, time(18, 45))
+        self.assertContains(res, "Default Out: 06:45 PM")
+
+        # Clearing default_punch_out_time sets it back to None
+        res_clear = self.client.post('/settings/', {
+            'action': 'update_profile',
+            'role': 'DEVELOPER',
+            'custom_role_title': '',
+            'target_hours': 9,
+            'target_minutes': 15,
+            'default_punch_out_time': '',
+            'monthly_salary': '50000.00',
+        }, follow=True)
+        self.assertEqual(res_clear.status_code, 200)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.default_punch_out_time)
+
+    def test_attendance_form_prefills_default_punch_out_time(self):
+        from .forms import AttendanceForm
+        self.user.profile.default_punch_out_time = time(19, 0)
+        self.user.profile.save()
+
+        # New entry should pre-fill logout_time
+        new_form = AttendanceForm(user=self.user)
+        self.assertEqual(new_form.initial.get('logout_time'), time(19, 0))
+
+        # Editing an ongoing entry without logout_time should keep logout_time None
+        ongoing = AttendanceRecord.objects.create(
+            user=self.user,
+            date=date(2026, 11, 25),
+            login_time=time(9, 30),
+            logout_time=None
+        )
+        edit_form = AttendanceForm(instance=ongoing, user=self.user)
+        self.assertIsNone(edit_form.initial.get('logout_time'))
+
+    def test_quick_punch_out_with_default_time(self):
+        from unittest.mock import patch
+        self.client.login(username='testuser', password='password123')
+        self.user.profile.default_punch_out_time = time(18, 45)
+        self.user.profile.save()
+
+        target_day = date(2026, 11, 25)  # Wednesday
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=target_day,
+            login_time=time(9, 30),
+            logout_time=None
+        )
+
+        with patch('django.utils.timezone.localdate', return_value=target_day):
+            res = self.client.post('/punch-out/', {'use_default': '1'}, follow=True)
+            self.assertEqual(res.status_code, 200)
+            rec = AttendanceRecord.objects.get(user=self.user, date=target_day)
+            self.assertEqual(rec.logout_time, time(18, 45))
+            self.assertEqual(rec.diff_minutes, 0)

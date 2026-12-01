@@ -30,6 +30,10 @@ class UserProfile(models.Model):
     custom_role_title = models.CharField(max_length=50, blank=True, help_text="Custom role name")
     target_hours = models.PositiveIntegerField(default=9, help_text="Daily required working hours")
     target_minutes = models.PositiveIntegerField(default=15, help_text="Daily required working minutes")
+    default_punch_out_time = models.TimeField(
+        null=True, blank=True,
+        help_text="Optional default punch-out time used to pre-fill manual logs and quick punch-out"
+    )
     saturday_off_policy = models.CharField(
         max_length=20, choices=SATURDAY_POLICY_CHOICES, default='SECOND_FOURTH',
         help_text="Company policy for Saturday off (All Sundays are fixed off)"

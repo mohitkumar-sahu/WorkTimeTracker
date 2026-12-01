@@ -340,7 +340,14 @@ def quick_punch_out(request):
         messages.error(request, "You haven't punched in today yet! Please punch in first.")
         return redirect('dashboard')
 
-    record.logout_time = now_time
+    use_default = request.POST.get('use_default') == '1'
+    profile = getattr(request.user, 'profile', None)
+    if use_default and profile and profile.default_punch_out_time:
+        punch_out_time = profile.default_punch_out_time
+    else:
+        punch_out_time = now_time
+
+    record.logout_time = punch_out_time
     record.save()
 
     worked_str = record.worked_hours_formatted
@@ -348,13 +355,13 @@ def quick_punch_out(request):
     if record.diff_minutes >= 0:
         messages.success(
             request,
-            f"🎉 Great job! Punched out at {now_time.strftime('%I:%M %p')}. "
+            f"🎉 Great job! Punched out at {punch_out_time.strftime('%I:%M %p')}. "
             f"Total Worked: {worked_str} ({diff_str} surplus)!"
         )
     else:
         messages.warning(
             request,
-            f"⚠️ Punched out at {now_time.strftime('%I:%M %p')}. "
+            f"⚠️ Punched out at {punch_out_time.strftime('%I:%M %p')}. "
             f"Total Worked: {worked_str} ({diff_str} deficit). Try to cover the remaining time later this week!"
         )
 
@@ -680,7 +687,7 @@ def profile_settings(request):
             form = UserProfileForm(request.POST, instance=profile)
             if form.is_valid():
                 form.save()
-                messages.success(request, "✅ Role, target hours, and salary settings updated successfully!")
+                messages.success(request, "✅ Role, target hours, default punch-out time, and salary settings updated successfully!")
                 return redirect('profile_settings')
 
     salary_info = profile.get_salary_deduction_info()

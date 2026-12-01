@@ -48,7 +48,21 @@
                     <div class="col-md-6">
                         <label class="form-label fw-semibold">Punch Out / Logout Time</label>
                         {{ form.logout_time }}
+                        {% if user.profile.default_punch_out_time %}
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mt-1">
+                            <small class="text-muted">Default: <strong>{{ user.profile.default_punch_out_time|time:"h:i A" }}</strong>. Leave blank if working.</small>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" onclick="document.getElementById('id_logout_time').value='{{ user.profile.default_punch_out_time|time:"H:i" }}'">
+                                    Use Default
+                                </button>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" onclick="document.getElementById('id_logout_time').value=''">
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
+                        {% else %}
                         <small class="text-muted d-block mt-1">Leave blank if currently working.</small>
+                        {% endif %}
                         {% if form.logout_time.errors %}
                             <div class="text-danger small mt-1">{{ form.logout_time.errors.0 }}</div>
                         {% endif %}

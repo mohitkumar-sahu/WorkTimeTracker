@@ -98,21 +98,26 @@ class AttendanceForm(forms.ModelForm):
         fields = ['date', 'login_time', 'logout_time', 'notes']
         widgets = {
             'date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
-            'login_time': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
-            'logout_time': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
+            'login_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time', 'class': 'form-control'}),
+            'logout_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time', 'class': 'form-control'}),
             'notes': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Worked late for project release'}),
         }
 
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
-        if not self.instance.pk and not self.initial.get('date'):
-            today = timezone.localdate()
-            # If today is Sunday, do not pre-fill Sunday (it is completely off)
-            if today.weekday() == 6:
-                self.initial['date'] = today - timezone.timedelta(days=2)  # Previous Friday
-            else:
-                self.initial['date'] = today
+        if not self.instance.pk:
+            if not self.initial.get('date'):
+                today = timezone.localdate()
+                # If today is Sunday, do not pre-fill Sunday (it is completely off)
+                if today.weekday() == 6:
+                    self.initial['date'] = today - timezone.timedelta(days=2)  # Previous Friday
+                else:
+                    self.initial['date'] = today
+            if not self.initial.get('logout_time') and self.user:
+                profile = getattr(self.user, 'profile', None)
+                if profile and profile.default_punch_out_time:
+                    self.initial['logout_time'] = profile.default_punch_out_time
 
     def clean(self):
         cleaned_data = super().clean()
@@ -174,12 +179,13 @@ class LeaveForm(forms.ModelForm):
 class UserProfileForm(forms.ModelForm):
     class Meta:
         model = UserProfile
-        fields = ['role', 'custom_role_title', 'target_hours', 'target_minutes', 'monthly_salary']
+        fields = ['role', 'custom_role_title', 'target_hours', 'target_minutes', 'default_punch_out_time', 'monthly_salary']
         widgets = {
             'role': forms.Select(attrs={'class': 'form-select', 'id': 'id_role'}),
             'custom_role_title': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_custom_role_title', 'placeholder': 'e.g. DevOps Engineer'}),
             'target_hours': forms.NumberInput(attrs={'class': 'form-control', 'id': 'id_target_hours', 'min': 1, 'max': 24}),
             'target_minutes': forms.NumberInput(attrs={'class': 'form-control', 'id': 'id_target_minutes', 'min': 0, 'max': 59}),
+            'default_punch_out_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time', 'class': 'form-control', 'id': 'id_default_punch_out_time'}),
             'monthly_salary': forms.NumberInput(attrs={'class': 'form-control', 'id': 'id_monthly_salary', 'step': '0.01', 'min': '0', 'placeholder': 'e.g. 50000'}),
         }
         labels = {
@@ -187,12 +193,14 @@ class UserProfileForm(forms.ModelForm):
             'custom_role_title': 'Custom Role Title',
             'target_hours': 'Daily Target Hours',
             'target_minutes': 'Daily Target Minutes',
+            'default_punch_out_time': 'Default Punch Out Time (Optional)',
             'monthly_salary': 'Monthly Fixed Salary',
         }
         help_texts = {
             'role': 'Select your role (e.g. Developer, Tester, HR).',
             'target_hours': 'Working hours required per day.',
             'target_minutes': 'Working minutes required per day.',
+            'default_punch_out_time': 'Pre-fills Punch Out time when logging hours manually and enables 1-click default punch-out on the dashboard.',
             'monthly_salary': 'Used to calculate daily salary deduction (Monthly Salary ÷ Total Working Days in Month).',
         }
 

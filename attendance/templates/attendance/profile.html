@@ -31,10 +31,15 @@
                         <small class="text-muted">Registered Member &bull; Role: <strong>{{ profile.display_role }}</strong></small>
                     </div>
                 </div>
-                <div class="text-md-end">
+                <div class="text-md-end d-flex flex-wrap gap-2 justify-content-md-end">
                     <span class="badge bg-primary fs-6 px-3 py-2 rounded-pill shadow-sm">
                         <i class="bi bi-clock me-1"></i> Target: {{ profile.daily_target_formatted }}
                     </span>
+                    {% if profile.default_punch_out_time %}
+                    <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle fs-6 px-3 py-2 rounded-pill">
+                        <i class="bi bi-box-arrow-left me-1"></i> Default Out: {{ profile.default_punch_out_time|time:"h:i A" }}
+                    </span>
+                    {% endif %}
                 </div>
             </div>
 
@@ -127,6 +132,30 @@
                         </div>
                     </div>
                     <small class="text-muted d-block mt-2">Enter the exact hours and minutes you are required to maintain daily.</small>
+                </div>
+
+                <!-- DEFAULT PUNCH OUT TIME INPUT -->
+                <div class="p-3 bg-light bg-opacity-50 border rounded-3 mb-4" style="border-left: 4px solid #3b82f6 !important;">
+                    <label class="form-label fw-bold text-dark mb-1" for="id_default_punch_out_time">
+                        <i class="bi bi-box-arrow-left text-primary me-1"></i> {{ form.default_punch_out_time.label }}
+                    </label>
+                    <div class="row g-2 align-items-center mt-1">
+                        <div class="col-12 col-sm-6 col-md-5">
+                            <div class="input-group">
+                                <span class="input-group-text bg-white text-primary"><i class="bi bi-clock-fill"></i></span>
+                                {{ form.default_punch_out_time }}
+                                <button type="button" class="btn btn-outline-secondary" id="clearDefaultPunchOutBtn" title="Clear default punch out time">
+                                    <i class="bi bi-x-lg"></i> Clear
+                                </button>
+                            </div>
+                            {% if form.default_punch_out_time.errors %}
+                                <div class="text-danger small mt-1">{{ form.default_punch_out_time.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-7">
+                            <small class="text-muted d-block">{{ form.default_punch_out_time.help_text }}</small>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- MONTHLY SALARY & 1-DAY DEDUCTION CALCULATION -->
@@ -394,6 +423,15 @@
     if (targetMinsInput) targetMinsInput.addEventListener('input', updateSalaryRates);
     if (testMissedInput) {
         testMissedInput.addEventListener('input', function() { updateSimulator(); });
+    }
+
+    // 4. Clear Default Punch Out Time button
+    const clearPunchOutBtn = document.getElementById('clearDefaultPunchOutBtn');
+    const defaultPunchOutInput = document.getElementById('id_default_punch_out_time');
+    if (clearPunchOutBtn && defaultPunchOutInput) {
+        clearPunchOutBtn.addEventListener('click', function() {
+            defaultPunchOutInput.value = '';
+        });
     }
 </script>
 {% endblock %}
