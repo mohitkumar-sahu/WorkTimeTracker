@@ -932,5 +932,12 @@
             calculateSimulator(mins);
         });
     }
+
+    {% if auto_punch_out_ms %}
+    // Automatically refresh dashboard once the configured default punch-out time is reached
+    setTimeout(function() {
+        window.location.reload();
+    }, {{ auto_punch_out_ms }} + 1500);
+    {% endif %}
 </script>
 {% endblock %}

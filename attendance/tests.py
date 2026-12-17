@@ -778,3 +778,75 @@ class AttendanceCalculationTests(TestCase):
             rec = AttendanceRecord.objects.get(user=self.user, date=target_day)
             self.assertEqual(rec.logout_time, time(18, 45))
             self.assertEqual(rec.diff_minutes, 0)
+
+    def test_auto_punch_out_triggers_when_current_time_exceeds_default(self):
+        from unittest.mock import patch
+        self.client.login(username='testuser', password='password123')
+        self.user.profile.default_punch_out_time = time(18, 45)
+        self.user.profile.save()
+
+        target_day = date(2026, 12, 17)  # Thursday
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=target_day,
+            login_time=time(9, 30),
+            logout_time=None
+        )
+
+        # Before 18:45 (at 18:30): should stay clocked in and provide auto_punch_out_ms
+        before_dt = timezone.make_aware(datetime(2026, 12, 17, 18, 30))
+        with patch('django.utils.timezone.now', return_value=before_dt):
+            res = self.client.get('/')
+            self.assertEqual(res.status_code, 200)
+            rec = AttendanceRecord.objects.get(user=self.user, date=target_day)
+            self.assertIsNone(rec.logout_time)
+            self.assertEqual(res.context['auto_punch_out_ms'], 15 * 60 * 1000)
+
+        # After 18:45 (at 19:00): visiting dashboard should auto-apply 18:45
+        after_dt = timezone.make_aware(datetime(2026, 12, 17, 19, 0))
+        with patch('django.utils.timezone.now', return_value=after_dt):
+            res = self.client.get('/')
+            self.assertEqual(res.status_code, 200)
+            rec = AttendanceRecord.objects.get(user=self.user, date=target_day)
+            self.assertEqual(rec.logout_time, time(18, 45))
+            self.assertContains(res, "Shift Finished for Today!")
+
+    def test_auto_punch_out_closes_past_open_days_and_skips_late_logins(self):
+        from unittest.mock import patch
+        self.client.login(username='testuser', password='password123')
+        self.user.profile.default_punch_out_time = time(18, 45)
+        self.user.profile.save()
+
+        # Yesterday Dec 17 left open from 09:30 AM
+        yesterday = date(2026, 12, 17)
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=yesterday,
+            login_time=time(9, 30),
+            logout_time=None
+        )
+        # Today Dec 18 punched in early morning 09:30 AM (not yet 18:45)
+        today_d = date(2026, 12, 18)
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=today_d,
+            login_time=time(9, 30),
+            logout_time=None
+        )
+
+        morning_dt = timezone.make_aware(datetime(2026, 12, 18, 10, 0))
+        with patch('django.utils.timezone.now', return_value=morning_dt):
+            res = self.client.get('/history/')
+            self.assertEqual(res.status_code, 200)
+            yest_rec = AttendanceRecord.objects.get(user=self.user, date=yesterday)
+            today_rec = AttendanceRecord.objects.get(user=self.user, date=today_d)
+            self.assertEqual(yest_rec.logout_time, time(18, 45))
+            self.assertIsNone(today_rec.logout_time)
+
+        # Late login (19:15 > 18:45) should NOT be auto-closed to 18:45
+        AttendanceRecord.objects.filter(user=self.user, date=today_d).update(login_time=time(19, 15))
+        late_dt = timezone.make_aware(datetime(2026, 12, 18, 20, 0))
+        with patch('django.utils.timezone.now', return_value=late_dt):
+            self.client.get('/')
+            late_rec = AttendanceRecord.objects.get(user=self.user, date=today_d)
+            self.assertIsNone(late_rec.logout_time)

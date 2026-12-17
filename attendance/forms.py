@@ -200,7 +200,7 @@ class UserProfileForm(forms.ModelForm):
             'role': 'Select your role (e.g. Developer, Tester, HR).',
             'target_hours': 'Working hours required per day.',
             'target_minutes': 'Working minutes required per day.',
-            'default_punch_out_time': 'Pre-fills Punch Out time when logging hours manually and enables 1-click default punch-out on the dashboard.',
+            'default_punch_out_time': 'If you do not press Punch Out before this time passes, your open shift automatically uses this time. Also pre-fills manual logs.',
             'monthly_salary': 'Used to calculate daily salary deduction (Monthly Salary ÷ Total Working Days in Month).',
         }
 

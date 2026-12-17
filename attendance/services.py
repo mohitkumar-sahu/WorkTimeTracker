@@ -3,8 +3,42 @@ import calendar
 import math
 from decimal import Decimal
 from django.utils import timezone
-from django.db.models import Sum
+from django.db.models import Sum, Q
 from .models import AttendanceRecord, LeaveRecord
+
+
+def auto_apply_default_punch_out(user):
+    """
+    Automatically sets logout_time to user.profile.default_punch_out_time
+    for open attendance records (logout_time is None) once time exceeds
+    the configured default punch-out time:
+    - Past dates (date < today): always past default punch-out time.
+    - Today (date == today): when current local time >= default_punch_out_time.
+    Excludes Sunday (weekly off) and records where login_time >= default_punch_out_time.
+    Returns the number of auto-closed records.
+    """
+    profile = getattr(user, 'profile', None)
+    if not profile or not profile.default_punch_out_time:
+        return 0
+
+    default_out = profile.default_punch_out_time
+    today = timezone.localdate()
+    now_time = timezone.localtime(timezone.now()).time()
+
+    if now_time >= default_out:
+        date_condition = Q(date__lte=today)
+    else:
+        date_condition = Q(date__lt=today)
+
+    return AttendanceRecord.objects.filter(
+        user=user,
+        logout_time__isnull=True,
+        login_time__lt=default_out,
+    ).exclude(
+        date__week_day=1  # Sunday
+    ).filter(
+        date_condition
+    ).update(logout_time=default_out)
 
 
 def format_minutes_to_hm(minutes, show_sign=False):

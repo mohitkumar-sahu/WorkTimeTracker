@@ -30,6 +30,7 @@ from .services import (
     get_day_schedule_status,
     format_minutes_to_hm,
     calculate_flexi_recovery_plan,
+    auto_apply_default_punch_out,
 )
 
 
@@ -87,9 +88,21 @@ def cleanup_sunday_records(user):
     ).delete()
 
 
+def run_attendance_housekeeping(request, notify=True):
+    """Cleans up invalid Sunday entries and auto-applies default punch-out when overdue."""
+    cleanup_sunday_records(request.user)
+    auto_closed = auto_apply_default_punch_out(request.user)
+    if notify and auto_closed > 0:
+        default_out_str = request.user.profile.default_punch_out_time.strftime('%I:%M %p')
+        messages.info(
+            request,
+            f"⏰ Default punch-out time ({default_out_str}) passed — automatically punched out using your default time."
+        )
+
+
 @login_required
 def dashboard(request):
-    cleanup_sunday_records(request.user)
+    run_attendance_housekeeping(request)
     today = timezone.localdate()
     now_dt = timezone.localtime(timezone.now())
 
@@ -121,6 +134,21 @@ def dashboard(request):
     # Flexi-hours recovery plan
     flexi_plan = calculate_flexi_recovery_plan(request.user, today, today_record=today_record, monthly_summary=monthly_stats)
 
+    # Calculate remaining ms until today's default punch-out time (for live auto-refresh while clocked in)
+    auto_punch_out_ms = None
+    default_out = request.user.profile.default_punch_out_time
+    if (
+        today_record
+        and not today_record.logout_time
+        and today.weekday() != 6
+        and default_out
+        and today_record.login_time < default_out
+    ):
+        default_out_dt = timezone.make_aware(datetime.combine(today, default_out))
+        ms_until = int((default_out_dt - now_dt).total_seconds() * 1000)
+        if ms_until > 0:
+            auto_punch_out_ms = ms_until
+
     context = {
         'today': today,
         'now_dt': now_dt,
@@ -137,6 +165,7 @@ def dashboard(request):
         'recent_records': recent_records,
         'target_formatted': target_formatted,
         'flexi_plan': flexi_plan,
+        'auto_punch_out_ms': auto_punch_out_ms,
     }
     return render(request, 'attendance/dashboard.html', context)
 
@@ -394,7 +423,7 @@ def get_user_date_range(user):
 
 @login_required
 def attendance_history(request):
-    cleanup_sunday_records(request.user)
+    run_attendance_housekeeping(request)
     today = timezone.localdate()
     start_date, end_date = get_user_date_range(request.user)
 
@@ -483,6 +512,7 @@ def attendance_history(request):
 
 @login_required
 def export_attendance_csv(request):
+    run_attendance_housekeeping(request, notify=False)
     today = timezone.localdate()
     start_date, end_date = get_user_date_range(request.user)
 
